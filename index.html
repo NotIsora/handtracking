@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Hand Tracking - Theo dõi chuyển động tay</title>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <style>
+        body {
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            background-color: #f0f2f5;
+            color: #333;
+        }
+        h2 { margin-bottom: 10px; }
+        .container {
+            position: relative;
+            width: 640px;
+            height: 480px;
+            border-radius: 10px;
+            overflow: hidden;
+            box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+            background-color: black;
+        }
+        /* Video input bị ẩn đi, chỉ dùng để lấy dữ liệu */
+        .input_video {
+            display: none; 
+        }
+        /* Canvas là nơi vẽ kết quả lên */
+        .output_canvas {
+            position: absolute;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            /* Lật ngược canvas để tạo hiệu ứng gương soi cho tự nhiên */
+            transform: scaleX(-1);
+        }
+        .loading-text {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: white; z-index: 0;
+        }
+    </style>
+</head>
+<body>
+    <h2>Demo AI: Theo dõi khớp ngón tay (MediaPipe)</h2>
+    <p>Vui lòng cấp quyền truy cập Camera và đưa tay vào khung hình.</p>
+
+    <div class="container">
+        <div class="loading-text">Đang tải model và camera...</div>
+        <video class="input_video"></video>
+        <canvas class="output_canvas" width="640px" height="480px"></canvas>
+    </div>
+
+    <script type="module">
+        // 1. Khai báo các biến và element
+        const videoElement = document.getElementsByClassName('input_video')[0];
+        const canvasElement = document.getElementsByClassName('output_canvas')[0];
+        const canvasCtx = canvasElement.getContext('2d');
+        const loadingText = document.getElementsByClassName('loading-text')[0];
+
+        // 2. Hàm xử lý kết quả khi Model phát hiện được tay
+        function onResults(results) {
+            // Ẩn chữ loading khi có kết quả đầu tiên
+            if(loadingText.style.display !== 'none') loadingText.style.display = 'none';
+
+            // Lưu trạng thái canvas và xóa sạch để vẽ frame mới
+            canvasCtx.save();
+            canvasCtx.clearRect(0, 0, canvasElement.width, canvasElement.height);
+
+            // Vẽ hình ảnh từ camera lên canvas trước
+            canvasCtx.drawImage(results.image, 0, 0, canvasElement.width, canvasElement.height);
+
+            // Nếu phát hiện có tay (multiHandLandmarks có dữ liệu)
+            if (results.multiHandLandmarks) {
+                for (const landmarks of results.multiHandLandmarks) {
+                    // Vẽ các đường nối xương (Connectors) - màu xanh lá
+                    drawConnectors(canvasCtx, landmarks, HAND_CONNECTIONS,
+                                 {color: '#00FF00', lineWidth: 4});
+                    // Vẽ các điểm khớp (Landmarks) - màu đỏ
+                    drawLandmarks(canvasCtx, landmarks, 
+                                {color: '#FF0000', lineWidth: 2, radius: 3});
+                }
+            }
+            canvasCtx.restore();
+        }
+
+        // 3. Khởi tạo Model MediaPipe Hands
+        const hands = new Hands({locateFile: (file) => {
+            // Chỉ định nơi tải file model (WASM)
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        }});
+
+        // Cấu hình model
+        hands.setOptions({
+            maxNumHands: 2,            // Tối đa nhận diện 2 tay
+            modelComplexity: 1,        // Độ phức tạp (0: nhanh, 1: chính xác vừa, 2: rất chính xác nhưng chậm)
+            minDetectionConfidence: 0.5, // Ngưỡng tin cậy để phát hiện
+            minTrackingConfidence: 0.5   // Ngưỡng tin cậy để theo dõi
+        });
+
+        // Gán hàm xử lý kết quả
+        hands.onResults(onResults);
+
+        // 4. Khởi tạo và bắt đầu Camera
+        // Sử dụng thư viện Camera Utils để tự động lấy hình và gửi vào model liên tục
+        const camera = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({image: videoElement});
+            },
+            width: 640,
+            height: 480
+        });
+        camera.start(); // Bắt đầu chạy
+    </script>
+</body>
+</html>
